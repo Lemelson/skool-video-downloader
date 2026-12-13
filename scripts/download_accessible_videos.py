@@ -22,6 +22,7 @@ import urllib.request
 from pathlib import Path
 
 from skool_env import load_env, video_quality
+from safe_paths import safe_name, safe_title
 
 load_env()
 
@@ -32,6 +33,10 @@ FINAL_ROOT = ROOT / COLLECTION_NAME
 
 def log(msg: str) -> None:
     print(msg, flush=True)
+
+
+def is_http(u) -> bool:
+    return isinstance(u, str) and re.match(r"^https?://", u) is not None
 
 
 def convert_state_to_manifest(data: list, found_path: Path = None) -> list:
@@ -71,10 +76,12 @@ def convert_state_to_manifest(data: list, found_path: Path = None) -> list:
         lesson_numbers[course_title] = idx
 
         vlink = row.get("videoLink") or row.get("video_url")
+        if not is_http(vlink):
+            vlink = None
         if not vlink and "resources" in row:
             for r in row.get("resources", []):
                 link = r.get("link", "")
-                if link and any(k in link for k in ("wistia", "youtube", "youtu.be", "loom.com", "vimeo")):
+                if link and is_http(link) and any(k in link for k in ("wistia", "youtube", "youtu.be", "loom.com", "vimeo")):
                     vlink = link
                     break
 
@@ -175,35 +182,29 @@ def load_manifest() -> list:
     return data
 
 
-def safe_name(name: str) -> str:
-    return name.replace("/", "-").replace(":", "꞉").strip()
-
-
 def course_dir_name(name: str) -> str:
     """Same rules as safeName() in the Node scripts, so videos and notes land in one course folder."""
-    name = re.sub(r"[/:]", "-", name or "Course Material")
-    name = re.sub(r'[?*"<>|]', "", name)
-    return re.sub(r"\s+", " ", name).strip()
+    return safe_name(name or "Course Material")
 
 
 def target_path(item: dict) -> Path:
-    section_name = safe_name(item.get("section") or "")
+    section_name = safe_title(item["section"]) if item.get("section") else ""
     raw_course = (item.get("courseTitle") or "").strip()
     if not raw_course:
         # Hand-written manifest (no course info): original <collection>/<section>/ layout.
         section_dir = FINAL_ROOT / section_name
     else:
         course_title = course_dir_name(raw_course)
-        if section_name and section_name != safe_name(raw_course) and section_name != course_title:
+        if section_name and section_name != safe_title(raw_course) and section_name != course_title:
             section_dir = FINAL_ROOT / course_title / section_name
         else:
             section_dir = FINAL_ROOT / course_title
 
     section_dir.mkdir(parents=True, exist_ok=True)
     if item.get("duration"):
-        filename = f'{item["index"]:02d} - {safe_name(item["title"])} ({item["duration"]}).mp4'
+        filename = f'{item["index"]:02d} - {safe_title(item["title"])} ({item["duration"]}).mp4'
     else:
-        filename = f'{item["index"]:02d} - {safe_name(item["title"])}.mp4'
+        filename = f'{item["index"]:02d} - {safe_title(item["title"])}.mp4'
     return section_dir / filename
 
 
@@ -248,6 +249,8 @@ def asset_rank(quality: str, display: str, asset_type: str) -> int:
 
 
 def choose_wistia_asset(media_id: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9]+", str(media_id or "")):
+        raise RuntimeError(f"Invalid Wistia media id: {media_id!r}")
     url = f"https://fast.wistia.com/embed/medias/{media_id}.json"
     with urllib.request.urlopen(url) as resp:
         obj = json.load(resp)
@@ -260,7 +263,7 @@ def choose_wistia_asset(media_id: str) -> str:
         if asset.get("type") not in {"hd_mp4_video", "md_mp4_video", "mp4_video", "iphone_video", "original"}:
             continue
         asset_url = asset.get("url")
-        if not asset_url:
+        if not asset_url or not str(asset_url).startswith("https://"):
             continue
         display = (asset.get("display_name") or "").lower()
         width = asset.get("width") or 0
@@ -279,7 +282,9 @@ def choose_wistia_asset(media_id: str) -> str:
 
 
 def download_file(url: str, dest: Path) -> None:
-    tmp = dest.with_suffix(dest.suffix + ".part")
+    if not str(url).startswith("https://"):
+        raise RuntimeError(f"Refusing non-https URL: {url}")
+    tmp =dest.with_suffix(dest.suffix + ".part")
     if tmp.exists():
         tmp.unlink()
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
@@ -289,7 +294,10 @@ def download_file(url: str, dest: Path) -> None:
 
 
 def download_youtube(url: str, dest: Path) -> None:
-    tmp_template = str(dest.with_suffix(".%(ext)s"))
+    if not is_http(url):
+        raise RuntimeError(f"Refusing non-http(s) URL: {url!r}")
+    # Escape % so yt-dlp's output-template engine does not interpret remote titles.
+    tmp_template = str(dest.with_suffix("")).replace("%", "%%") + ".%(ext)s"
     quality = video_quality()
     if quality == "best":
         fmt = "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b"
@@ -306,6 +314,7 @@ def download_youtube(url: str, dest: Path) -> None:
         fmt,
         "-o",
         tmp_template,
+        "--",
         url,
     ]
     subprocess.run(cmd, check=True)

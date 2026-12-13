@@ -12,13 +12,7 @@ if (!classroomUrl) {
   process.exit(2);
 }
 
-function safeName(name) {
-  return String(name || 'Course Material')
-    .replace(/[/:]/g, '-')
-    .replace(/[?*"<>|]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+const { safeName } = require('./safe_paths');
 
 function walkCourse(node, section, rows, courseTitle = '') {
   if (!node) return;
@@ -57,7 +51,7 @@ function walkCourse(node, section, rows, courseTitle = '') {
 (async () => {
   const browser = await chromium.connectOverCDP(process.env.SKOOL_CDP_URL || 'http://127.0.0.1:9222');
   const context = browser.contexts()[0];
-  let page = context.pages().find(p => p.url().includes('skool.com/') && p.url().includes('/classroom'));
+  let page = context.pages().find(p => (() => { try { const h = new URL(p.url()).hostname; return (h === 'www.skool.com' || h === 'skool.com') && p.url().includes('/classroom'); } catch { return false; } })());
   if (!page) page = await context.newPage();
   await page.goto(classroomUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForTimeout(4000);

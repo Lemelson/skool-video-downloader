@@ -15,6 +15,8 @@ BRAVE_PATH="${BRAVE_PATH:-/Applications/Brave Browser.app/Contents/MacOS/Brave B
 
 if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
   echo "[INFO] Something is already listening on port $PORT. Browser with CDP is likely already running."
+  echo "[WARNING] The scripts will attach to whatever browser is listening on port $PORT."
+  echo "          Make sure it is the dedicated archive profile ($USER_DATA_DIR), NOT your main browser."
   exit 0
 fi
 
@@ -27,7 +29,7 @@ fi
 echo "[INFO] Launching Brave Browser with open CDP port $PORT..."
 echo "[INFO] User data profile: $USER_DATA_DIR"
 
-"$BRAVE_PATH" --remote-debugging-port="$PORT" --user-data-dir="$USER_DATA_DIR" >/dev/null 2>&1 &
+"$BRAVE_PATH" --remote-debugging-address=127.0.0.1 --remote-debugging-port="$PORT" --user-data-dir="$USER_DATA_DIR" >/dev/null 2>&1 &
 
 echo "[SUCCESS] Brave Browser has been launched in the background."
 echo "[TIP] Log in to the Skool platform in the newly opened browser window."

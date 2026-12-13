@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -19,11 +20,14 @@ def run(cmd):
 
 
 def extract(video_url):
+    if not re.match(r"^https?://", str(video_url)):
+        raise ValueError(f"Refusing non-http(s) URL: {video_url!r}")
     cmd = [
         YTDLP,
         "--extractor-args",
         "youtube:player_client=mweb",
         "-j",
+        "--",
         video_url,
     ]
     out = subprocess.check_output(cmd, text=True)
@@ -64,7 +68,8 @@ def host_candidates(url):
     current = parsed.netloc
     hosts = []
     prefix = current.split("---", 1)[0] + "---" if "---" in current else "rr2---"
-    mn_values = [mn for mn in qs.get("mn", [""])[0].split(",") if mn]
+    # Only accept hostname-safe mn values; skip any other candidate.
+    mn_values = [mn for mn in qs.get("mn", [""])[0].split(",") if mn and re.fullmatch(r"[a-z0-9-]+", mn)]
     for mn in mn_values[1:] + mn_values[:1]:
         hosts.append(f"rr2---{mn}.googlevideo.com")
         hosts.append(f"rr5---{mn}.googlevideo.com")
@@ -86,6 +91,10 @@ def with_host(url, host):
 def try_download(url, dest):
     for host in host_candidates(url):
         candidate = with_host(url, host)
+        # curl has no reliable end-of-options marker, so require an https:// URL instead.
+        if not candidate.startswith("https://"):
+            print(f"skip non-https candidate for {dest.name}", flush=True)
+            continue
         part = dest.with_suffix(dest.suffix + ".part")
         part.unlink(missing_ok=True)
         print(f"download via {host} -> {dest.name}", flush=True)

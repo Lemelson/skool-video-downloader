@@ -43,13 +43,7 @@ function comparableTitle(name) {
     .toLowerCase();
 }
 
-function safeName(name) {
-  return name
-    .replace(/[/:]/g, '-')
-    .replace(/[?*"<>|]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+const { safeName } = require('./safe_paths');
 
 function walkCourse(node, section, rows) {
   const course = node.course || {};
@@ -137,7 +131,7 @@ async function downloadBody(url) {
 (async () => {
   const browser = await chromium.connectOverCDP(process.env.SKOOL_CDP_URL || 'http://127.0.0.1:9222');
   const context = browser.contexts()[0];
-  const page = context.pages().find(p => p.url().includes('skool.com/') && p.url().includes('/classroom')) || await context.newPage();
+  const page = context.pages().find(p => (() => { try { const h = new URL(p.url()).hostname; return (h === 'www.skool.com' || h === 'skool.com') && p.url().includes('/classroom'); } catch { return false; } })()) || await context.newPage();
 
   await page.goto(courseUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForTimeout(3000);
