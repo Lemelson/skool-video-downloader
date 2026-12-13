@@ -26,18 +26,7 @@ const feedAssets = !textOnly && !args.includes('--no-feed-assets');
 const maxAttachmentMb = Number((args.find(arg => arg.startsWith('--max-mb=')) || '').split('=')[1] || process.env.MAX_ATTACHMENT_MB || 30);
 const concurrency = Math.max(1, Number((args.find(arg => arg.startsWith('--concurrency=')) || '').split('=')[1] || (textOnly ? 6 : 1)));
 
-function safeName(name, fallback = 'item') {
-  const cleaned = String(name || fallback)
-    .replace(/[/:]/g, '-')
-    .replace(/[?*"<>|]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return cleaned || fallback;
-}
-
-function slugName(name) {
-  return safeName(String(name || 'post').toLowerCase().replace(/[^a-z0-9а-яё]+/gi, '-').replace(/^-+|-+$/g, ''), 'post');
-}
+const { safeName, slugName, isPublicHttpUrl } = require('./safe_paths');
 
 function parseJson(value, fallback) {
   if (!value) return fallback;
@@ -86,6 +75,10 @@ function postDirFor(post) {
 
 async function downloadSmall(context, url, dest, maxBytes) {
   if (!url) return false;
+  if (!isPublicHttpUrl(url)) {
+    console.warn(`Skipping non-public or non-http(s) URL: ${url}`);
+    return false;
+  }
   if (fs.existsSync(dest) && fs.statSync(dest).size > 0) return true;
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   const response = await context.request.get(url, { timeout: 120000, headers: { 'user-agent': 'Mozilla/5.0' } });
@@ -279,7 +272,7 @@ function renderCommunityIndex({ group, posts, labels, generatedAt, processed, as
           ${preview}
         </div>
         <footer>
-          <span class="metric">${icon('like')}${metadata.upvotes || 0}</span>
+          <span class="metric">${icon('like')}${escapeHtml(String(metadata.upvotes || 0))}</span>
           <span class="metric">${icon('comment')}${comments}</span>
           <span class="contributors">${avatars}</span>
           ${lastComment}
@@ -356,7 +349,7 @@ function renderCommunityIndex({ group, posts, labels, generatedAt, processed, as
     ${cards}
   </section>
   <aside>
-    <div class="side-card"><h2>${escapeHtml(group.name)}</h2><p>${escapeHtml(group.description || '')}</p><div class="stats"><div><strong>${group.members || ''}</strong>Members</div><div><strong>${group.online || ''}</strong>Online</div><div><strong>${group.admins || ''}</strong>Admins</div></div></div>
+    <div class="side-card"><h2>${escapeHtml(group.name)}</h2><p>${escapeHtml(group.description || '')}</p><div class="stats"><div><strong>${escapeHtml(String(group.members || ''))}</strong>Members</div><div><strong>${escapeHtml(String(group.online || ''))}</strong>Online</div><div><strong>${escapeHtml(String(group.admins || ''))}</strong>Admins</div></div></div>
     <div class="side-card"><strong>Generated</strong><p>${escapeHtml(generatedAt)}</p><p>${processed.success} saved, ${processed.failed} failed, ${processed.skipped} skipped existing</p></div>
   </aside>
 </main>

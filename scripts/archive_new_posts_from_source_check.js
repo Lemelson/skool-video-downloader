@@ -1,7 +1,12 @@
+// WARNING: this script drives the frontmost Google Chrome window via AppleScript
+// keystrokes (select all / copy), replaces the active tab's URL, and reads the system
+// clipboard. Whatever is on the clipboard (e.g. a copied password) may be captured.
+// Run it only with a dedicated Chrome window focused and nothing sensitive on the clipboard.
 require('./load_env');
 const fs = require('fs');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
+const { slugName } = require('./safe_paths');
 
 const rootDir = process.env.SKOOL_ARCHIVE_ROOT || process.cwd();
 const collectionName = process.env.SKOOL_COLLECTION_NAME || 'Skool Community';
@@ -55,7 +60,11 @@ end tell`);
       if (nextIndex === -1 && source.includes('AwsWafIntegration')) return source;
     }
   }
-  return lastSource || execFileSync('/usr/bin/pbpaste', { encoding: 'utf8', maxBuffer: 70 * 1024 * 1024 });
+  const fallback = lastSource || execFileSync('/usr/bin/pbpaste', { encoding: 'utf8', maxBuffer: 70 * 1024 * 1024 });
+  if (!fallback.includes('<html') && !fallback.includes('__NEXT_DATA__')) {
+    throw new Error('Clipboard does not look like page source (no <html or __NEXT_DATA__); treating as failed copy.');
+  }
+  return fallback;
 }
 
 function parseNextData(source, url) {
@@ -103,7 +112,8 @@ for (const row of rows) {
   const started = Date.now();
   try {
     let source = captureSource(row.url);
-    fs.writeFileSync(path.join(prefetchDir, `${row.slug}.source.html`), source);
+    const fileSlug = slugName(row.slug);
+    fs.writeFileSync(path.join(prefetchDir, `${fileSlug}.source.html`), source);
     let nextData;
     try {
       nextData = parseNextData(source, row.url);
@@ -112,7 +122,7 @@ for (const row of rows) {
         console.log(`${row.slug}: WAF/check page copied; opening normal page and retrying`);
         openNormalPage(row.url);
         source = captureSource(row.url);
-        fs.writeFileSync(path.join(prefetchDir, `${row.slug}.source.html`), source);
+        fs.writeFileSync(path.join(prefetchDir, `${fileSlug}.source.html`), source);
         nextData = parseNextData(source, row.url);
       } else {
         throw err;
@@ -122,7 +132,7 @@ for (const row of rows) {
     if (post.name && post.name !== row.slug) {
       throw new Error(`Copied source for "${post.name}" while archiving "${row.slug}". Retrying later is safer than saving a mismatched post.`);
     }
-    const prefetchPath = path.join(prefetchDir, `${row.slug}.json`);
+    const prefetchPath = path.join(prefetchDir, `${fileSlug}.json`);
     fs.writeFileSync(prefetchPath, JSON.stringify({
       nextData,
       comments: { post_tree: { post, children: [] }, pages: [] },

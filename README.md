@@ -272,3 +272,13 @@ Thanks to [@damian-majewski](https://github.com/damian-majewski) for `.env` supp
 ## License
 
 Released under the [MIT License](LICENSE). Provided "as is", without warranty of any kind. You are responsible for how you use it.
+
+## Security hardening (2026-12)
+
+- yt-dlp calls only accept `http(s)://` URLs, pass `--` before the URL, and escape `%` in output templates built from remote titles; Wistia ids are validated and only `https://` asset URLs are fetched.
+- `download_youtube_alt_host.py` validates the `mn` host fragment and only calls curl with `https://` URLs.
+- File and folder names derived from remote data go through the shared `scripts/safe_paths.js` / `scripts/safe_paths.py` helpers (`safeName`, `slugName`), which block path separators, control characters, trailing dots and over-long names; file extensions are reduced to `[.\w]`.
+- Links written into generated HTML are passed through `safeHref` (only `http(s)://`, otherwise `#`), and numeric/meta fields are HTML-escaped, closing stored-XSS paths.
+- Remote assets (attachments, avatars, previews) are only fetched when `isPublicHttpUrl` accepts them (no localhost, private, loopback or link-local addresses).
+- The CDP scripts only reuse a browser tab whose hostname is `skool.com` / `www.skool.com`, and `launch_brave_cdp.sh` binds the debugging port to `127.0.0.1` and warns when attaching to an already-running browser.
+- The AppleScript/clipboard scripts carry a warning header, and they refuse clipboard content that is not page source (`<html` or `__NEXT_DATA__`).

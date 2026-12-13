@@ -51,7 +51,7 @@ function stripExt(name) {
 
 function extensionFor(resource) {
   const fileName = resource.file_name || resource.title || '';
-  const ext = path.extname(fileName);
+  const ext = path.extname(fileName).replace(/[^.\w]/g, '');
   if (ext) return ext;
   const type = (resource.file_content_type || '').toLowerCase();
   if (type.includes('pdf')) return '.pdf';
@@ -83,13 +83,7 @@ function comparableTitle(name) {
     .toLowerCase();
 }
 
-function safeName(name) {
-  return String(name || 'Untitled')
-    .replace(/[/:]/g, '-')
-    .replace(/[?*"<>|]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+const { safeName, safeHref } = require('./safe_paths');
 
 function escapeHtml(value = '') {
   return String(value)
@@ -157,7 +151,8 @@ function moduleLocation(row, fallbackNumber, videoIndex, courseTitle) {
 
 function resourceDestination(row, resource, fallbackNumber, videoIndex, courseTitle) {
   const { number, dir, lessonTitle } = moduleLocation(row, fallbackNumber, videoIndex, courseTitle);
-  const ext = resource.file_id ? extensionFor(resource) : extensionFromLink(resource);
+  let ext = resource.file_id ? extensionFor(resource) : extensionFromLink(resource);
+  ext = String(ext || '').replace(/[^.\w]/g, '');
   const resourceStem = stripExt(resource.title || resource.file_name || 'Resource');
   const sameAsLesson = comparableTitle(resourceStem) === comparableTitle(lessonTitle);
   const stem = sameAsLesson ? lessonTitle : `${lessonTitle} - ${resourceStem}`;
@@ -173,7 +168,7 @@ function renderMarks(text, marks = []) {
   let value = escapeHtml(text || '');
   for (const mark of marks || []) {
     if (mark.type === 'link') {
-      const href = escapeHtml(mark.attrs?.href || '#');
+      const href = escapeHtml(safeHref(mark.attrs?.href));
       value = `<a href="${href}" target="_blank" rel="noopener noreferrer">${value}</a>`;
     } else if (mark.type === 'bold') {
       value = `<strong>${value}</strong>`;
@@ -360,7 +355,7 @@ async function downloadGoogleDrive(link) {
 (async () => {
   const browser = await chromium.connectOverCDP(cdpUrl);
   const context = browser.contexts()[0];
-  const page = context.pages().find(p => p.url().includes('skool.com/') && p.url().includes('/classroom')) || await context.newPage();
+  const page = context.pages().find(p => (() => { try { const h = new URL(p.url()).hostname; return (h === 'www.skool.com' || h === 'skool.com') && p.url().includes('/classroom'); } catch { return false; } })()) || await context.newPage();
 
   await page.goto(courseUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForTimeout(3000);

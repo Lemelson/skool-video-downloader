@@ -22,18 +22,7 @@ const prefetchPath = process.env.SKOOL_PREFETCH_PATH || '';
 const cdpUrl = process.env.SKOOL_CDP_URL || 'http://127.0.0.1:9222';
 const fetchComments = process.env.SKOOL_FETCH_COMMENTS !== '0';
 
-function safeName(name, fallback = 'item') {
-  const cleaned = String(name || fallback)
-    .replace(/[/:]/g, '-')
-    .replace(/[?*"<>|]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return cleaned || fallback;
-}
-
-function slugName(name) {
-  return safeName(String(name || 'post').toLowerCase().replace(/[^a-z0-9а-яё]+/gi, '-').replace(/^-+|-+$/g, ''), 'post');
-}
+const { safeName, slugName, safeHref, isPublicHttpUrl } = require('./safe_paths');
 
 function parseJson(value, fallback) {
   if (!value) return fallback;
@@ -181,6 +170,10 @@ function flattenComments(nodes, level = 0, rows = []) {
 
 async function download(context, url, dest) {
   if (!url) return false;
+  if (!isPublicHttpUrl(url)) {
+    console.warn(`Skipping non-public or non-http(s) URL: ${url}`);
+    throw new Error(`Skipped non-public or non-http(s) URL: ${url}`);
+  }
   if (fs.existsSync(dest) && fs.statSync(dest).size > 0) return true;
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   const tmp = `${dest}.part`;
@@ -308,10 +301,10 @@ async function materializeVideoThumbnails(context, archiveDir, thumbsDir, videos
 function renderAttachments(items) {
   return (items || []).map(item => {
     if (item.deferred) {
-      return `<a class="file deferred" href="${escapeHtml(item.url)}"><span>${escapeHtml(item.name)}</span><small>Queued: ${escapeHtml(item.contentType || 'file')}</small></a>`;
+      return `<a class="file deferred" href="${escapeHtml(safeHref(item.url))}"><span>${escapeHtml(item.name)}</span><small>Queued: ${escapeHtml(item.contentType || 'file')}</small></a>`;
     }
     if (item.skipped) {
-      return `<a class="file skipped" href="${escapeHtml(item.url)}"><span>${escapeHtml(item.name)}</span><small>Skipped: ${escapeHtml(item.reason || 'too large')}</small></a>`;
+      return `<a class="file skipped" href="${escapeHtml(safeHref(item.url))}"><span>${escapeHtml(item.name)}</span><small>Skipped: ${escapeHtml(item.reason || 'too large')}</small></a>`;
     }
     if ((item.contentType || '').startsWith('image/')) {
       return `<a class="image-link" href="${escapeHtml(item.path)}"><img src="${escapeHtml(item.path)}" alt="${escapeHtml(item.name)}"></a>`;
@@ -424,7 +417,7 @@ function renderVideos(videos) {
   return (videos || []).map(video => {
     const thumb = video.localThumbnail || video.thumbnail || '';
     const duration = video.len_ms || video.lenMs || video.duration || 0;
-    return `<a class="video" href="${escapeHtml(video.url || '')}">
+    return `<a class="video" href="${escapeHtml(safeHref(video.url))}">
       ${thumb ? `<span class="video-thumb"><img src="${escapeHtml(thumb)}" alt=""><span class="play" aria-hidden="true"></span>${duration ? `<span class="duration">${escapeHtml(formatDuration(duration))}</span>` : ''}</span>` : ''}
       <span class="video-title">${escapeHtml(video.title || video.url || 'Video')}</span>
     </a>`;
@@ -549,11 +542,11 @@ function renderHtml(archive) {
       <div><strong>${escapeHtml(archive.author)}</strong><div class="meta"><span class="relative-time" data-ts="${Date.parse(archive.createdAt || '') || ''}">${escapeHtml(archive.createdAt)}</span></div></div>
     </div>
     <h1>${escapeHtml(archive.title)}</h1>
-    <div class="meta"><span>${archive.upvotes} likes</span><span>${archive.commentCount} comments</span><a href="${escapeHtml(archive.url)}">Original Skool post</a></div>
+    <div class="meta"><span>${escapeHtml(String(archive.upvotes))} likes</span><span>${escapeHtml(String(archive.commentCount))} comments</span><a href="${escapeHtml(safeHref(archive.url))}">Original Skool post</a></div>
     <div class="content">${linkify(archive.contentRaw)}</div>
     ${postVideos ? `<div class="videos">${postVideos}</div>` : ''}
     ${postAttachments ? `<div class="attachments">${postAttachments}</div>` : ''}
-    <div class="post-actions"><span>${likeIcon} Like</span><span>${archive.upvotes}</span><span>${commentIcon} ${archive.commentCount} comments</span></div>
+    <div class="post-actions"><span>${likeIcon} Like</span><span>${escapeHtml(String(archive.upvotes))}</span><span>${commentIcon} ${escapeHtml(String(archive.commentCount))} comments</span></div>
   </section>
   ${comments}
 </main>

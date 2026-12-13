@@ -1,3 +1,7 @@
+// WARNING: this script drives the frontmost Google Chrome window via AppleScript
+// keystrokes (select all / copy), replaces the active tab's URL, and reads the system
+// clipboard. Whatever is on the clipboard (e.g. a copied password) may be captured.
+// Run it only with a dedicated Chrome window focused and nothing sensitive on the clipboard.
 require('./load_env');
 const fs = require('fs');
 const path = require('path');
@@ -36,12 +40,7 @@ function htmlUnescape(value) {
     .replace(/&gt;/g, '>');
 }
 
-function slugName(name) {
-  return String(name || 'post')
-    .toLowerCase()
-    .replace(/[^a-z0-9а-яё]+/gi, '-')
-    .replace(/^-+|-+$/g, '') || 'post';
-}
+const { slugName } = require('./safe_paths');
 
 function captureClipboardSource(url, pageNum) {
   execFileSync('/usr/bin/pbcopy', { input: '' });
@@ -70,7 +69,11 @@ end tell`);
       if (nextIndex === -1 && source.includes('AwsWafIntegration')) return source;
     }
   }
-  return lastSource || execFileSync('/usr/bin/pbpaste', { encoding: 'utf8', maxBuffer: 70 * 1024 * 1024 });
+  const fallback = lastSource || execFileSync('/usr/bin/pbpaste', { encoding: 'utf8', maxBuffer: 70 * 1024 * 1024 });
+  if (!fallback.includes('<html') && !fallback.includes('__NEXT_DATA__')) {
+    throw new Error('Clipboard does not look like page source (no <html or __NEXT_DATA__); treating as failed copy.');
+  }
+  return fallback;
 }
 
 function parseNextData(source, url) {
@@ -165,7 +168,7 @@ function loadLocalById() {
         rows.push({
           page,
           id: post.id,
-          slug: post.name || slugName(post.metadata?.title || post.id),
+          slug: slugName(post.name || post.metadata?.title || post.id),
           title: post.metadata?.title || post.name,
           liveComments,
           localComments,

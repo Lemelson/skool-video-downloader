@@ -11,18 +11,7 @@ const checkPath = process.argv[2] || path.join(postsRoot, 'incremental-check-202
 const feedPath = path.join(postsRoot, 'community-feed.json');
 const assetsRoot = path.join(postsRoot, '_community-feed-assets');
 
-function safeName(name, fallback = 'item') {
-  const cleaned = String(name || fallback)
-    .replace(/[/:]/g, '-')
-    .replace(/[?*"<>|]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return cleaned || fallback;
-}
-
-function slugName(name) {
-  return safeName(String(name || 'post').toLowerCase().replace(/[^a-z0-9а-яё]+/gi, '-').replace(/^-+|-+$/g, ''), 'post');
-}
+const { safeName, slugName, safeHref, isPublicHttpUrl } = require('./safe_paths');
 
 function parseJson(value, fallback) {
   if (!value) return fallback;
@@ -125,6 +114,10 @@ function contributors(post) {
 
 async function download(url, dest, maxBytes = 4 * 1024 * 1024) {
   if (!url) return '';
+  if (!isPublicHttpUrl(url)) {
+    console.warn(`Skipping non-public or non-http(s) URL: ${url}`);
+    return '';
+  }
   if (fs.existsSync(dest) && fs.statSync(dest).size > 0) return dest;
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   try {
@@ -179,7 +172,7 @@ function renderBasicPostPage({ post, localAvatar, localPreview }) {
   const metadata = post.metadata || {};
   const title = metadata.title || post.name;
   const videos = parseJson(metadata.video_links_data || metadata.videoLinksData, []);
-  const videoCards = videos.map(video => `<a class="video" href="${escapeHtml(video.url || '')}">
+  const videoCards = videos.map(video => `<a class="video" href="${escapeHtml(safeHref(video.url))}">
     <span class="video-thumb"><img src="${escapeHtml(video.thumbnail || localPreview)}" alt=""><span class="play"></span>${video.len_ms ? `<span class="duration">${Math.round(video.len_ms / 60000)}:${String(Math.round(video.len_ms / 1000) % 60).padStart(2, '0')}</span>` : ''}</span>
     <span>${escapeHtml(video.title || video.url || 'Video')}</span>
   </a>`).join('');
@@ -187,7 +180,7 @@ function renderBasicPostPage({ post, localAvatar, localPreview }) {
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><style>
   :root{--bg:#f5f5f2;--ink:#242528;--muted:#8b8b8b;--line:#deded8;--card:#fff;--link:#2f6df6}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.archive-top{position:sticky;top:0;z-index:10;background:#fff;border-bottom:1px solid var(--line)}.archive-top-inner{max-width:980px;margin:0 auto;height:62px;display:flex;gap:24px;align-items:center;padding:0 18px;font-weight:760}.archive-top a{color:var(--ink);text-decoration:none}.archive-top .nav-link{color:var(--muted)}main{max-width:980px;margin:0 auto;padding:28px 18px 80px}.post{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:24px}.post-head{display:flex;gap:12px;align-items:center;margin-bottom:18px}.avatar{width:58px;height:58px;border-radius:50%;object-fit:cover;background:#ddd}.muted{color:var(--muted);font-weight:600}h1{font-size:31px;line-height:1.12;margin:0 0 18px}.content{font-size:20px;margin-top:18px}a{color:var(--link);text-decoration:none;overflow-wrap:anywhere}.metrics{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin-top:18px;color:#8a8a8a;font-weight:700}.metrics span{display:inline-flex;align-items:center;gap:8px;padding:10px 15px;border-right:1px solid var(--line)}.metrics span:last-child{border-right:0}svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.image-link img{width:320px;max-width:100%;border:1px solid var(--line);border-radius:8px;margin-top:18px}.video{display:grid;gap:7px;width:360px;max-width:100%;margin-top:18px}.video-thumb{position:relative;display:block;overflow:hidden;border-radius:8px;background:#111;aspect-ratio:16/9}.video img{width:100%;height:100%;object-fit:cover}.play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:56px;height:40px;border-radius:9px;background:#202124e8}.play:after{content:"";position:absolute;left:22px;top:10px;border-left:16px solid #fff;border-top:10px solid transparent;border-bottom:10px solid transparent}.duration{position:absolute;right:8px;bottom:8px;background:#202124e8;color:#fff;border-radius:6px;padding:2px 7px;font-size:14px}.notice{margin-top:20px;color:var(--muted);font-size:15px}</style></head><body>
   <header class="archive-top"><div class="archive-top-inner"><a href="../index.html">${escapeHtml(collectionName)}</a><a class="nav-link" href="../index.html">Community</a><a class="nav-link" href="../../classroom/index.html">Classroom</a></div></header>
-  <main><section class="post"><div class="post-head">${localAvatar ? `<img class="avatar" src="../${escapeHtml(localAvatar)}" alt="">` : '<div class="avatar"></div>'}<div><strong>${escapeHtml(authorName(post.user))}</strong><div class="muted">${escapeHtml(post.createdAt || '')}${labelName(post) ? ` · ${escapeHtml(labelName(post))}` : ''}</div></div></div><h1>${escapeHtml(title)}</h1><div class="content">${linkify(metadata.content || '')}</div>${videoCards}${preview}<div class="metrics"><span>${icon('like')} Like</span><span>${metadata.upvotes || 0}</span><span>${icon('comment')} ${metadata.comments || 0} comments</span></div><p class="notice">This page was refreshed from the live community feed. Full comment bodies require a direct Skool comments fetch.</p></section></main></body></html>`;
+  <main><section class="post"><div class="post-head">${localAvatar ? `<img class="avatar" src="../${escapeHtml(localAvatar)}" alt="">` : '<div class="avatar"></div>'}<div><strong>${escapeHtml(authorName(post.user))}</strong><div class="muted">${escapeHtml(post.createdAt || '')}${labelName(post) ? ` · ${escapeHtml(labelName(post))}` : ''}</div></div></div><h1>${escapeHtml(title)}</h1><div class="content">${linkify(metadata.content || '')}</div>${videoCards}${preview}<div class="metrics"><span>${icon('like')} Like</span><span>${escapeHtml(String(metadata.upvotes || 0))}</span><span>${icon('comment')} ${escapeHtml(String(metadata.comments || 0))} comments</span></div><p class="notice">This page was refreshed from the live community feed. Full comment bodies require a direct Skool comments fetch.</p></section></main></body></html>`;
   return html;
 }
 
@@ -222,7 +215,7 @@ function renderIndex(items, summary) {
       <a class="card-link" href="${escapeHtml(href)}">
         <div class="row">${item.localAvatar ? `<img class="avatar" src="${escapeHtml(item.localAvatar)}" alt="">` : '<div class="avatar fallback"></div>'}<div><strong>${escapeHtml(item.author)}</strong><div class="muted"><span class="relative-time" data-ts="${Date.parse(post.createdAt || '') || ''}">${escapeHtml(post.createdAt || '')}</span>${label ? ` · ${escapeHtml(label)}` : ''}</div></div></div>
         <div class="body-row"><div class="body-main"><h2><span class="unread-dot" aria-hidden="true"></span>${escapeHtml(metadata.title || post.name)}</h2><p>${escapeHtml(cleanContent(metadata.content || '').slice(0, 320))}</p></div>${preview}</div>
-        <footer><span class="metric">${icon('like')}${metadata.upvotes || 0}</span><span class="metric">${icon('comment')}${comments}</span><span class="contributors">${avatars}</span>${comments ? '<span class="last-comment">Last comment</span>' : ''}</footer>
+        <footer><span class="metric">${icon('like')}${escapeHtml(String(metadata.upvotes || 0))}</span><span class="metric">${icon('comment')}${comments}</span><span class="contributors">${avatars}</span>${comments ? '<span class="last-comment">Last comment</span>' : ''}</footer>
       </a>
     </article>`;
   }).join('\n');
